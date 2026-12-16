@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callVision, VisionApiError } from '../src/services/visionApi.js';
+import { callVision, testConnection, VisionApiError } from '../src/services/visionApi.js';
 import { buildResult, evaluateSample, runAnalysis } from '../src/services/analysisEngine.js';
 import { buildSampleResult, SAMPLE_IMAGE } from '../src/services/sample.js';
 import { buildAuditTool, buildPrompt, TOOL_NAME } from '../src/services/prompt.js';
@@ -231,4 +231,39 @@ test('buildResult tolerates a missing framework by marking it low-confidence', (
   assert.equal(gestalt.score, null);
   assert.equal(gestalt.confidence, 'low');
   assert.equal(r.overall.score, 60);
+});
+
+test('testConnection sends a 1-token request and reports the model', async () => {
+  const fetchImpl = fakeFetch(200, { model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'pong' }] });
+  const out = await testConnection({ apiKey: 'sk-test', model: 'claude-sonnet-5-5', fetchImpl });
+  assert.deepEqual(out, { model: 'claude-sonnet-5-5' });
+  const { url, init, body } = fetchImpl.calls[0];
+  assert.equal(url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(init.headers['x-api-key'], 'sk-test');
+  assert.equal(init.headers['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(body.max_tokens, 1);
+  assert.equal(body.tools, undefined);
+});
+
+test('testConnection explains a rejected key and a missing key without calling the API', async () => {
+  await assert.rejects(
+    () => testConnection({ apiKey: 'bad', model: 'm', fetchImpl: fakeFetch(401, { error: { message: 'invalid x-api-key' } }) }),
+    (e) => e instanceof VisionApiError && e.code === 'auth' && /rejected/.test(e.userMessage),
+  );
+  const never = fakeFetch(200, {});
+  await assert.rejects(() => testConnection({ apiKey: '', model: 'm', fetchImpl: never }), (e) => e.code === 'no_key');
+  assert.equal(never.calls.length, 0);
+});
+
+test('testConnection works through a proxy without a key or browser-access header, and maps network errors', async () => {
+  const fetchImpl = fakeFetch(200, { model: 'm' });
+  await testConnection({ apiKey: '', baseUrl: 'https://proxy.example.com/', model: 'm', fetchImpl });
+  assert.equal(fetchImpl.calls[0].url, 'https://proxy.example.com/v1/messages');
+  assert.equal(fetchImpl.calls[0].init.headers['x-api-key'], undefined);
+  assert.equal(fetchImpl.calls[0].init.headers['anthropic-dangerous-direct-browser-access'], undefined);
+
+  const down = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await assert.rejects(() => testConnection({ apiKey: 'k', model: 'm', fetchImpl: down }), (e) => e.code === 'network' && e.retryable);
 });

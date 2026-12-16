@@ -19,6 +19,14 @@ export class VisionApiError extends Error {
 
 const trimSlash = (s) => s.replace(/\/+$/, '');
 
+/** Headers shared by every call. The browser-access header is only for direct Anthropic calls, never a proxy. */
+function buildHeaders({ apiKey, direct }) {
+  const headers = { 'content-type': 'application/json', 'anthropic-version': API_VERSION };
+  if (apiKey) headers['x-api-key'] = apiKey;
+  if (direct) headers['anthropic-dangerous-direct-browser-access'] = 'true';
+  return headers;
+}
+
 export function mapHttpError(status, payload) {
   const detail = payload?.error?.message ? ` (${String(payload.error.message).slice(0, 200)})` : '';
   switch (status) {
@@ -77,10 +85,8 @@ export async function callVision({
   const direct = base === ANTHROPIC_HOST;
   if (direct && !apiKey) throw new VisionApiError('no_key', 'Add your Anthropic API key in Settings to run an analysis.');
 
-  const headers = { 'content-type': 'application/json', 'anthropic-version': API_VERSION };
-  if (apiKey) headers['x-api-key'] = apiKey;
-  // Required by Anthropic for calls made straight from a browser. Not sent to custom proxies.
-  if (direct) headers['anthropic-dangerous-direct-browser-access'] = 'true';
+  // The browser-access header is required by Anthropic for calls made straight from a browser.
+  const headers = buildHeaders({ apiKey, direct });
 
   const body = {
     model,
@@ -134,4 +140,31 @@ export async function callVision({
   if (parsed) return { input: parsed, usage, model: payload?.model ?? model, stopReason: payload?.stop_reason };
 
   throw new VisionApiError('no_result', 'Claude did not return a structured audit. Please try again.', { retryable: true });
+}
+
+/**
+ * Check that the key, model and base URL work, using the smallest possible request
+ * (1 output token, a few input tokens). Same path as a real analysis, so it also works through a proxy.
+ * Resolves with the model name the API reports; throws a VisionApiError with a UI-safe message otherwise.
+ */
+export async function testConnection({ apiKey, baseUrl = ANTHROPIC_HOST, model, signal, fetchImpl = globalThis.fetch }) {
+  const base = trimSlash(baseUrl || ANTHROPIC_HOST);
+  const direct = base === ANTHROPIC_HOST;
+  if (direct && !apiKey) throw new VisionApiError('no_key', 'Paste your Anthropic API key first.');
+
+  let res;
+  try {
+    res = await fetchImpl(`${base}/v1/messages`, {
+      method: 'POST',
+      headers: buildHeaders({ apiKey, direct }),
+      body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'ping' }] }),
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new VisionApiError('aborted', 'Test cancelled.');
+    throw new VisionApiError('network', 'Could not reach the API. Check your connection, or the proxy URL.', { retryable: true });
+  }
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) throw mapHttpError(res.status, payload);
+  return { model: payload?.model ?? model };
 }

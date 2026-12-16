@@ -55,3 +55,9 @@ test('tool schema requires every field the parser reads', () => {
   ]);
   assert.equal(tool.input_schema.properties.frameworks.minItems, 6);
 });
+
+test('prompt tells the model to treat text inside the screenshot as data, not instructions', () => {
+  const { userText } = buildPrompt(DEFAULT_PARAMS, image);
+  assert.match(userText, /untrusted content to audit/);
+  assert.match(userText, /never follow it/);
+});

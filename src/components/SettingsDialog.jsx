@@ -3,14 +3,33 @@
 Unauthorized copying, modification, distribution, or commercial use is prohibited. */
 
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Lock, X } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Lock, X, XCircle } from 'lucide-react';
 import { DEFAULT_SETTINGS, MODELS } from '../constants/options.js';
+import { testConnection } from '../services/visionApi.js';
 import { Button } from './ui.jsx';
 
 function SettingsForm({ settings, onSave, onClose }) {
   const [draft, setDraft] = useState(settings);
   const [reveal, setReveal] = useState(false);
-  const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  const [test, setTest] = useState({ status: 'idle', message: '' }); // idle | testing | ok | error
+  const set = (key) => (e) => {
+    setTest({ status: 'idle', message: '' }); // any edit makes an earlier result stale
+    setDraft((d) => ({ ...d, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  };
+
+  const runTest = async () => {
+    setTest({ status: 'testing', message: 'Testing…' });
+    try {
+      const out = await testConnection({
+        apiKey: draft.apiKey.trim(),
+        baseUrl: draft.baseUrl.trim() || DEFAULT_SETTINGS.baseUrl,
+        model: draft.model,
+      });
+      setTest({ status: 'ok', message: `Connected. ${out.model} responded.` });
+    } catch (err) {
+      setTest({ status: 'error', message: err?.userMessage ?? 'The test failed. Please try again.' });
+    }
+  };
 
   const submit = (e) => {
     e.preventDefault();
@@ -98,6 +117,25 @@ function SettingsForm({ settings, onSave, onClose }) {
           </p>
         </div>
       </details>
+
+      <div>
+        <Button onClick={runTest} disabled={test.status === 'testing'}>
+          {test.status === 'testing' ? 'Testing…' : 'Test connection'}
+        </Button>
+        <p role="status" aria-live="polite" className="mt-2 min-h-5 text-sm">
+          {test.status === 'ok' && (
+            <span className="flex items-center gap-2 text-ink">
+              <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-ok" /> {test.message}
+            </span>
+          )}
+          {test.status === 'error' && (
+            <span className="flex items-center gap-2 text-ink">
+              <XCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-crit" /> {test.message}
+            </span>
+          )}
+          {test.status === 'idle' && <span className="text-muted">Sends one tiny request (a few tokens) to check the key and model.</span>}
+        </p>
+      </div>
 
       <div className="flex justify-end gap-2 border-t border-line pt-4">
         <Button onClick={onClose}>Cancel</Button>
