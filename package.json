@@ -1,7 +1,7 @@
 {
-  "name": "cogni-scan-react-js",
+  "name": "cogniscan",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "homepage": "https://Karthickbalakrishnan.github.io/Cognitive_load_analyzer",
   "scripts": {
@@ -10,7 +10,9 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist"
+    "deploy": "gh-pages -d dist",
+    "test": "node --test \"tests/*.test.js\"",
+    "check": "npm run lint && npm test && npm run build"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.2",
