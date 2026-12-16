@@ -7,5 +7,5 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
-  base: '/Cognitive_load_analyzer',
+  base: '/Cognitive_load_analyzer/',
 })
